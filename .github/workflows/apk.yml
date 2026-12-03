@@ -38,7 +38,8 @@ jobs:
           # o que mudou desde a última versão publicada: commits do jogo no repositório principal
           DESDE=$(jq -r '.commit // ""' versao.json 2>/dev/null || true)
           # commit de que saiu este APK (última compilação com sucesso): só entra o que está mesmo no APK
-          BUILD=$(gh api "repos/$SRC/actions/workflows/vantage-android.yml/runs?status=success&per_page=1" --jq '.workflow_runs[0].head_sha')
+          # (o filtro status=success da API chega a dar uma compilação antiga durante uns minutos: filtra-se aqui)
+          BUILD=$(gh api "repos/$SRC/actions/workflows/vantage-android.yml/runs?per_page=10" --jq '[.workflow_runs[] | select(.conclusion=="success")][0].head_sha')
           gh api "repos/$SRC/commits?path=vantage&sha=$BUILD&per_page=30" --jq '.[] | "\(.sha) \(.commit.message | split("\n")[0])"' > commits.txt
           echo "commit=$(head -1 commits.txt | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
           : > mudancas.txt

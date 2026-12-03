@@ -1,0 +1,78 @@
+# Traz a versão mais recente do APK do TURF para as releases deste repositório.
+# O jogo é compilado e assinado no repositório principal; aqui fica só o APK para instalar e testar.
+# Corre de 20 em 20 minutos (e à mão em Actions > APK > Run workflow). Só publica quando há versão nova.
+name: APK
+
+on:
+  schedule:
+    - cron: "*/20 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: apk
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Ver se há versão nova
+        id: src
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          SRC=solobxy/parou-dados
+          A=$(gh api "repos/$SRC/releases/tags/turf-tatico-android" --jq '.assets[] | select(.name=="turf.apk") | "\(.id) \(.updated_at) \(.size)"')
+          read -r ID UP SIZE <<<"$A"
+          echo "id=$ID" >> "$GITHUB_OUTPUT"
+          echo "up=$UP" >> "$GITHUB_OUTPUT"
+          LAST=$(jq -r '.origem // ""' versao.json 2>/dev/null || true)
+          if [ "$LAST" = "$ID:$UP" ]; then echo "novo=0" >> "$GITHUB_OUTPUT"; echo "Sem versão nova."; exit 0; fi
+          echo "novo=1" >> "$GITHUB_OUTPUT"
+          # o que mudou: últimos commits do jogo no repositório principal
+          gh api "repos/$SRC/commits?path=vantage&per_page=8" --jq '.[] | "\(.commit.committer.date[0:10])  \(.commit.message | split("\n")[0])"' \
+            | sed -E 's/^([0-9-]+)  TURF \(FPS tático\): /\1  /' > mudancas.txt || true
+
+      - name: Descarregar o APK
+        if: steps.src.outputs.novo == '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api -H "Accept: application/octet-stream" "repos/solobxy/parou-dados/releases/assets/${{ steps.src.outputs.id }}" > turf.apk
+          test -s turf.apk
+          unzip -tq turf.apk
+
+      - name: Publicar
+        if: steps.src.outputs.novo == '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          N=$(( $(jq -r '.numero // 0' versao.json 2>/dev/null || echo 0) + 1 ))
+          QUANDO=$(TZ=Europe/Lisbon date '+%d/%m/%Y %H:%M')
+          TAG="v$N"
+          {
+            echo "Versão $N, de $QUANDO."
+            echo
+            echo "Instala por cima da anterior (não perdes a conta nem as skins)."
+            echo
+            echo "**O que mudou**"
+            echo
+            sed 's/^/- /' mudancas.txt
+          } > notas.md
+          gh release create "$TAG" turf.apk --title "TURF $N" --notes-file notas.md --latest
+          # guardar só as 10 versões mais recentes
+          gh release list --limit 100 --json tagName --jq '.[10:][].tagName' | while read -r t; do gh release delete "$t" --yes --cleanup-tag; done
+          jq -n --argjson n "$N" --arg o "${{ steps.src.outputs.id }}:${{ steps.src.outputs.up }}" --arg q "$QUANDO" '{numero: $n, origem: $o, publicada: $q}' > versao.json
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add versao.json
+          git commit -qm "TURF $N"
+          git push -q

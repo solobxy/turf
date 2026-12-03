@@ -44,7 +44,10 @@ jobs:
           : > mudancas.txt
           while read -r sha msg; do
             [ "$sha" = "$DESDE" ] && break
-            case "$msg" in "TURF (FPS tático): "*) echo "${msg#TURF (FPS tático): }" >> mudancas.txt ;; esac
+            case "$msg" in
+              "TURF (FPS tático): "*) echo "${msg#TURF (FPS tático): }" >> mudancas.txt ;;
+              "TURF: "*) echo "${msg#TURF: }" >> mudancas.txt ;;
+            esac
           done < commits.txt
           [ -s mudancas.txt ] || echo "Correções e melhorias." > mudancas.txt
 

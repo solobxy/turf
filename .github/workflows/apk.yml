@@ -7,6 +7,10 @@ on:
   schedule:
     - cron: "*/20 * * * *"
   workflow_dispatch:
+    inputs:
+      versao:
+        description: "Tag da versão (ex.: 25.1). Vazio = seguinte (numero+1)."
+        required: false
 
 permissions:
   contents: write
@@ -68,11 +72,21 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          N=$(( $(jq -r '.numero // 0' versao.json 2>/dev/null || echo 0) + 1 ))
+          CUR=$(jq -r '.numero // 0' versao.json 2>/dev/null || echo 0)
+          INPUT="${{ github.event.inputs.versao }}"
+          if [ -n "$INPUT" ]; then
+            TAG="v$INPUT"
+            LABEL="$INPUT"
+            # correção (ex.: 25.1): o numero fica, a seguinte automática é numero+1
+            if [[ "$INPUT" =~ ^[0-9]+$ ]]; then N=$INPUT; else N=$CUR; fi
+          else
+            N=$(( CUR + 1 ))
+            TAG="v$N"
+            LABEL="$N"
+          fi
           QUANDO=$(TZ=Europe/Lisbon date '+%d/%m/%Y %H:%M')
-          TAG="v$N"
           {
-            echo "Versão $N, de $QUANDO."
+            echo "Versão $LABEL, de $QUANDO."
             echo
             echo "Instala por cima da anterior (não perdes a conta nem as skins)."
             echo
@@ -80,12 +94,12 @@ jobs:
             echo
             sed 's/^/- /' mudancas.txt
           } > notas.md
-          gh release create "$TAG" turf.apk --title "TURF $N" --notes-file notas.md --latest
+          gh release create "$TAG" turf.apk --title "TURF $LABEL" --notes-file notas.md --latest
           # guardar só as 10 versões mais recentes
           gh release list --limit 100 --json tagName --jq '.[10:][].tagName' | while read -r t; do gh release delete "$t" --yes --cleanup-tag; done
           jq -n --argjson n "$N" --arg o "${{ steps.src.outputs.id }}:${{ steps.src.outputs.up }}" --arg c "${{ steps.src.outputs.commit }}" --arg q "$QUANDO" '{numero: $n, origem: $o, commit: $c, publicada: $q}' > versao.json
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add versao.json
-          git commit -qm "TURF $N"
+          git commit -qm "TURF $LABEL"
           git push -q
